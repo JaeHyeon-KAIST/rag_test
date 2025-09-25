@@ -4,14 +4,11 @@ from typing import List, TypedDict, Literal
 from langchain_core.output_parsers import PydanticOutputParser, JsonOutputParser
 from langchain_core.prompts import PromptTemplate
 from langchain_groq import ChatGroq
-from langchain_chroma import Chroma
 from langchain_community.tools import DuckDuckGoSearchRun
 from langgraph.graph import StateGraph, END
 from langchain.chains.query_constructor.base import AttributeInfo
 from langchain.retrievers.self_query.base import SelfQueryRetriever
-from langchain.retrievers import EnsembleRetriever
-from langchain_community.retrievers import BM25Retriever
-from embedding_utils import get_embeddings
+from embedding_utils import get_primary_retriever, get_vectorstore
 
 
 # --- Pydantic 모델 정의 ---
@@ -56,60 +53,25 @@ class ExtendedGraphState(TypedDict):
 def retrieve(state: ExtendedGraphState):
     print("--- 1. 문서 검색 (Vectorstore) ---")
     question = state["question"]
-    embeddings = get_embeddings()
-    vectorstore = Chroma(persist_directory="./chroma_db", embedding_function=embeddings)
-
-    # print("[LOG] 쿼리 벡터화 시작")
-    # start_vec = time.perf_counter()
-    # query_vector = embeddings.embed_query(question)
-    # vec_elapsed = time.perf_counter() - start_vec
-    # print(f"[LOG] 쿼리 벡터화 완료 ({vec_elapsed:.2f}s)")
-
+    retriever, bm25_active = get_primary_retriever()
+    vectorstore = get_vectorstore()
     print("[LOG] 문서 검색 시작")
     start_search = time.perf_counter()
-    # try:
-    #     documents = vectorstore.similarity_search_by_vector(query_vector, k=3)
-    # except AttributeError:
-    #     documents = vectorstore.similarity_search(question, k=3)
-
-    # metadata_field_info = [
-    #     AttributeInfo(
-    #         name="professor_name",
-    #         description="KAIST 기계공학과 소속 교수의 이름. 예를 들어, 사용자가 '김미소 교수님'을 언급하면 '김미소'를 이 필터 값으로 사용해야 한다.",
-    #         type="string",
-    #     ),
-    # ]
-    # document_content_description = "KAIST 기계공학과 교수님의 연구 분야, 이메일, 연구실, 최종 학위 등 상세 정보"
-    # llm = ChatGroq(model_name="llama-3.1-8b-instant", temperature=0)
-
-    # retriever = SelfQueryRetriever.from_llm(
-    #     llm,
-    #     vectorstore,
-    #     document_content_description,
-    #     metadata_field_info,
-    #     verbose=True
-    # )
-    # retriever = vectorstore.as_retriever(search_kwargs={'k': 3})
-    # documents = retriever.invoke(question)
-    all_docs = vectorstore.get()["documents"]
-
-    # 1. 키워드 검색기 (BM25) 초기화
-    bm25_retriever = BM25Retriever.from_texts(all_docs)
-    bm25_retriever.k = 3
-
-    # # 2. 벡터 검색기 초기화
-    vector_retriever = vectorstore.as_retriever(search_k=3)
-
-    # # 3. 두 검색기를 결합하는 EnsembleRetriever
-    ensemble_retriever = EnsembleRetriever(
-        retrievers=[bm25_retriever, vector_retriever],
-        weights=[0.5, 0.5],  # 두 검색 결과의 중요도를 동일하게 설정
-    )
-
-    documents = ensemble_retriever.invoke(question)
+    try:
+        documents = retriever.invoke(question)
+    except Exception as exc:
+        print(f"[LOG] 기본 검색기 실행 중 오류: {exc}. 벡터 검색으로 대체합니다.")
+        try:
+            documents = vectorstore.similarity_search(question, k=3)
+        except Exception as inner_exc:
+            print(f"[LOG] 벡터 검색 실패: {inner_exc}")
+            documents = []
+        bm25_active = False
     search_elapsed = time.perf_counter() - start_search
     print(f"-> {len(documents)}개의 문서를 찾았습니다.")
     print(f"[LOG] 문서 검색 완료 ({search_elapsed:.2f}s)")
+    if not bm25_active:
+        print("[LOG] BM25 비활성화: 벡터 검색만 사용했습니다.")
     return {
         "documents": documents,
         "question": question,
