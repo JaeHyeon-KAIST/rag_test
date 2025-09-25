@@ -11,6 +11,7 @@ from langchain.chains.query_constructor.base import AttributeInfo
 from langchain.retrievers.self_query.base import SelfQueryRetriever
 from langchain.retrievers import EnsembleRetriever
 from langchain_community.retrievers import BM25Retriever
+from device_utils import get_torch_device
 
 # --- Pydantic 모델 정의 ---
 class Answer(BaseModel):
@@ -44,7 +45,12 @@ def retrieve(state: ExtendedGraphState):
     print("--- 1. 문서 검색 (Vectorstore) ---")
     question = state["question"]
     model_name = "nlpai-lab/KoE5"
-    embeddings = HuggingFaceEmbeddings(model_name=model_name, model_kwargs={'device': 'cuda'}, encode_kwargs={'normalize_embeddings': True})
+    device = get_torch_device()
+    embeddings = HuggingFaceEmbeddings(
+        model_name=model_name,
+        model_kwargs={"device": device},
+        encode_kwargs={"normalize_embeddings": True},
+    )
     vectorstore = Chroma(persist_directory="./chroma_db", embedding_function=embeddings)
 
     # metadata_field_info = [
