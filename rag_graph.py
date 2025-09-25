@@ -55,7 +55,6 @@ def retrieve(state: ExtendedGraphState):
 
     print("[LOG] 문서 검색 시작")
     start_search = time.perf_counter()
-    search_elapsed = time.perf_counter() - start_search
     # try:
     #     documents = vectorstore.similarity_search_by_vector(query_vector, k=3)
     # except AttributeError:
@@ -96,6 +95,7 @@ def retrieve(state: ExtendedGraphState):
     )
     
     documents = ensemble_retriever.invoke(question)
+    search_elapsed = time.perf_counter() - start_search
     print(f"-> {len(documents)}개의 문서를 찾았습니다.")
     print(f"[LOG] 문서 검색 완료 ({search_elapsed:.2f}s)")
     return {"documents": documents, "question": question, "num_steps": state.get("num_steps", 0) + 1}
@@ -104,6 +104,7 @@ def grade_retrieval_relevance(state: ExtendedGraphState):
     print("--- 2. 문서 관련성/충분성 평가 ---")
     question, documents = state["question"], state["documents"]
     print("[LOG] 관련성 평가 시작")
+    start = time.perf_counter()
     if not documents:
         print("-> 평가: 문서 없음. 웹 검색이 필요합니다.")
         return {"documents": [], "relevance_decision": "irrelevant"}
@@ -124,8 +125,9 @@ def grade_retrieval_relevance(state: ExtendedGraphState):
     )
     chain = prompt | llm
     grade = chain.invoke({"question": question, "documents": documents})
+    elapsed = time.perf_counter() - start
+    print(f"[LOG] 관련성 평가 완료 ({elapsed:.2f}s)")
     decision = grade.decision
-    print("[LOG] 관련성 평가 완료")
     print(f"-> 평가: {decision}")
     if decision == 'irrelevant':
         return {"documents": [], "relevance_decision": decision}

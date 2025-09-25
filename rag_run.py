@@ -1,4 +1,5 @@
 import os
+import time
 from dotenv import load_dotenv
 from rag_graph import build_graph
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -29,6 +30,7 @@ def main():
             break
 
         inputs = {"question": user_question, "num_steps": 0}
+        total_start = time.perf_counter()
         
         # 스트림으로 실행하여 중간 과정을 볼 수 있음
         for output in app.stream(inputs, config=config, stream_mode="values"):
@@ -38,6 +40,8 @@ def main():
         
         final_snapshot = app.get_state(config)
         final_state_values = final_snapshot.values
+        total_elapsed = time.perf_counter() - total_start
+        print(f"\n[LOG] 총 처리 시간: {total_elapsed:.2f}s")
         
         if final_state_values and final_state_values.get("generation"):
             generation = final_state_values.get("generation")
