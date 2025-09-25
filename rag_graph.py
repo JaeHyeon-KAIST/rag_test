@@ -55,12 +55,11 @@ def retrieve(state: ExtendedGraphState):
 
     print("[LOG] 문서 검색 시작")
     start_search = time.perf_counter()
-    try:
-        documents = vectorstore.similarity_search_by_vector(query_vector, k=3)
-    except AttributeError:
-        documents = vectorstore.similarity_search(question, k=3)
     search_elapsed = time.perf_counter() - start_search
-    print(f"[LOG] 문서 검색 완료 ({search_elapsed:.2f}s)")
+    # try:
+    #     documents = vectorstore.similarity_search_by_vector(query_vector, k=3)
+    # except AttributeError:
+    #     documents = vectorstore.similarity_search(question, k=3)
 
     # metadata_field_info = [
     #     AttributeInfo(
@@ -79,25 +78,26 @@ def retrieve(state: ExtendedGraphState):
     #     metadata_field_info,
     #     verbose=True
     # )
-    retriever = vectorstore.as_retriever(search_kwargs={'k': 3})
-    documents = retriever.invoke(question)
-    # all_docs = vectorstore.get()["documents"]
+    # retriever = vectorstore.as_retriever(search_kwargs={'k': 3})
+    # documents = retriever.invoke(question)
+    all_docs = vectorstore.get()["documents"]
     
-    # # 1. 키워드 검색기 (BM25) 초기화
-    # bm25_retriever = BM25Retriever.from_texts(all_docs)
-    # bm25_retriever.k = 3
+    # 1. 키워드 검색기 (BM25) 초기화
+    bm25_retriever = BM25Retriever.from_texts(all_docs)
+    bm25_retriever.k = 3
     
     # # 2. 벡터 검색기 초기화
-    # vector_retriever = vectorstore.as_retriever(search_k=3)
+    vector_retriever = vectorstore.as_retriever(search_k=3)
     
     # # 3. 두 검색기를 결합하는 EnsembleRetriever
-    # ensemble_retriever = EnsembleRetriever(
-    #     retrievers=[bm25_retriever, vector_retriever],
-    #     weights=[0.5, 0.5] # 두 검색 결과의 중요도를 동일하게 설정
-    # )
+    ensemble_retriever = EnsembleRetriever(
+        retrievers=[bm25_retriever, vector_retriever],
+        weights=[0.5, 0.5] # 두 검색 결과의 중요도를 동일하게 설정
+    )
     
-    # documents = ensemble_retriever.invoke(question)
+    documents = ensemble_retriever.invoke(question)
     print(f"-> {len(documents)}개의 문서를 찾았습니다.")
+    print(f"[LOG] 문서 검색 완료 ({search_elapsed:.2f}s)")
     return {"documents": documents, "question": question, "num_steps": state.get("num_steps", 0) + 1}
 
 def grade_retrieval_relevance(state: ExtendedGraphState):
