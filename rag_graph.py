@@ -13,10 +13,14 @@ from langchain.retrievers import EnsembleRetriever
 from langchain_community.retrievers import BM25Retriever
 from embedding_utils import get_embeddings
 
+
 # --- Pydantic 모델 정의 ---
 class Answer(BaseModel):
     answer: str = Field(description="사용자의 질문에 대한 명확하고 상세한 답변.")
-    sources: List[str] = Field(description="답변의 근거가 된 교수님의 이름 또는 웹사이트 URL 리스트.")
+    sources: List[str] = Field(
+        description="답변의 근거가 된 교수님의 이름 또는 웹사이트 URL 리스트."
+    )
+
 
 class RelevanceGrade(BaseModel):
     decision: Literal["sufficient", "insufficient", "irrelevant"] = Field(
@@ -25,11 +29,18 @@ class RelevanceGrade(BaseModel):
         완전히 관련 없는 내용이면 'irrelevant'."""
     )
 
+
 class GroundingGrade(BaseModel):
-    is_grounded: Literal["yes", "no"] = Field(description="답변이 제공된 문서 내용에 기반하면 'yes', 그렇지 않으면 'no'.")
+    is_grounded: Literal["yes", "no"] = Field(
+        description="답변이 제공된 문서 내용에 기반하면 'yes', 그렇지 않으면 'no'."
+    )
+
 
 class RewrittenQuery(BaseModel):
-    rewritten_question: str = Field(description="더 나은 검색 결과를 얻기 위해 재작성된 명확한 질문.")
+    rewritten_question: str = Field(
+        description="더 나은 검색 결과를 얻기 위해 재작성된 명확한 질문."
+    )
+
 
 # --- 그래프 상태 정의 ---
 class ExtendedGraphState(TypedDict):
@@ -40,6 +51,7 @@ class ExtendedGraphState(TypedDict):
     relevance_decision: str
     grounding_decision: str
 
+
 # --- 노드(기능) 정의 ---
 def retrieve(state: ExtendedGraphState):
     print("--- 1. 문서 검색 (Vectorstore) ---")
@@ -47,11 +59,11 @@ def retrieve(state: ExtendedGraphState):
     embeddings = get_embeddings()
     vectorstore = Chroma(persist_directory="./chroma_db", embedding_function=embeddings)
 
-    print("[LOG] 쿼리 벡터화 시작")
-    start_vec = time.perf_counter()
-    query_vector = embeddings.embed_query(question)
-    vec_elapsed = time.perf_counter() - start_vec
-    print(f"[LOG] 쿼리 벡터화 완료 ({vec_elapsed:.2f}s)")
+    # print("[LOG] 쿼리 벡터화 시작")
+    # start_vec = time.perf_counter()
+    # query_vector = embeddings.embed_query(question)
+    # vec_elapsed = time.perf_counter() - start_vec
+    # print(f"[LOG] 쿼리 벡터화 완료 ({vec_elapsed:.2f}s)")
 
     print("[LOG] 문서 검색 시작")
     start_search = time.perf_counter()
@@ -80,25 +92,30 @@ def retrieve(state: ExtendedGraphState):
     # retriever = vectorstore.as_retriever(search_kwargs={'k': 3})
     # documents = retriever.invoke(question)
     all_docs = vectorstore.get()["documents"]
-    
+
     # 1. 키워드 검색기 (BM25) 초기화
     bm25_retriever = BM25Retriever.from_texts(all_docs)
     bm25_retriever.k = 3
-    
+
     # # 2. 벡터 검색기 초기화
     vector_retriever = vectorstore.as_retriever(search_k=3)
-    
+
     # # 3. 두 검색기를 결합하는 EnsembleRetriever
     ensemble_retriever = EnsembleRetriever(
         retrievers=[bm25_retriever, vector_retriever],
-        weights=[0.5, 0.5] # 두 검색 결과의 중요도를 동일하게 설정
+        weights=[0.5, 0.5],  # 두 검색 결과의 중요도를 동일하게 설정
     )
-    
+
     documents = ensemble_retriever.invoke(question)
     search_elapsed = time.perf_counter() - start_search
     print(f"-> {len(documents)}개의 문서를 찾았습니다.")
     print(f"[LOG] 문서 검색 완료 ({search_elapsed:.2f}s)")
-    return {"documents": documents, "question": question, "num_steps": state.get("num_steps", 0) + 1}
+    return {
+        "documents": documents,
+        "question": question,
+        "num_steps": state.get("num_steps", 0) + 1,
+    }
+
 
 def grade_retrieval_relevance(state: ExtendedGraphState):
     print("--- 2. 문서 관련성/충분성 평가 ---")
@@ -129,10 +146,11 @@ def grade_retrieval_relevance(state: ExtendedGraphState):
     print(f"[LOG] 관련성 평가 완료 ({elapsed:.2f}s)")
     decision = grade.decision
     print(f"-> 평가: {decision}")
-    if decision == 'irrelevant':
+    if decision == "irrelevant":
         return {"documents": [], "relevance_decision": decision}
     else:
         return {"documents": documents, "relevance_decision": decision}
+
 
 def web_search(state: ExtendedGraphState):
     print("--- 2a. 웹 검색으로 정보 보강/생성 ---")
@@ -144,9 +162,11 @@ def web_search(state: ExtendedGraphState):
     elapsed = time.perf_counter() - start
     print(f"[LOG] 웹 검색 완료 ({elapsed:.2f}s)")
     from langchain_core.documents import Document
+
     web_doc = Document(page_content=web_results, metadata={"source": "web_search"})
     documents.append(web_doc)
     return {"documents": documents}
+
 
 def generate(state: ExtendedGraphState):
     print("--- 3. LLM 답변 생성 ---")
@@ -161,7 +181,11 @@ def generate(state: ExtendedGraphState):
     검색된 정보: {context}
     질문: {question}
     출력 형식: {format_instructions}"""
-    prompt = PromptTemplate(template=template, input_variables=["context", "question"], partial_variables={"format_instructions": parser.get_format_instructions()})
+    prompt = PromptTemplate(
+        template=template,
+        input_variables=["context", "question"],
+        partial_variables={"format_instructions": parser.get_format_instructions()},
+    )
     chain = prompt | llm
     start = time.perf_counter()
     generation = chain.invoke({"context": documents, "question": question})
@@ -169,14 +193,20 @@ def generate(state: ExtendedGraphState):
     print(f"[LOG] 답변 생성 완료 ({elapsed:.2f}s)")
     return {"generation": generation}
 
+
 def grade_generation_grounding(state: ExtendedGraphState):
     print("--- 4. 답변 기반(Grounding) 평가 ---")
-    question, documents, generation = state["question"], state["documents"], state["generation"]
+    question, documents, generation = (
+        state["question"],
+        state["documents"],
+        state["generation"],
+    )
     print("[LOG] 답변 검증 시작")
     llm_wos = ChatGroq(model_name="llama-3.1-8b-instant", temperature=0)
     llm = llm_wos.with_structured_output(GroundingGrade)
     parser = JsonOutputParser(pydantic_object=GroundingGrade)
-    prompt = PromptTemplate(template= """당신은 생성된 답변이 제공된 문서 내용에 기반하는지 엄격하게 평가하는 평가자입니다.
+    prompt = PromptTemplate(
+        template="""당신은 생성된 답변이 제공된 문서 내용에 기반하는지 엄격하게 평가하는 평가자입니다.
         '정보가 없다'는 식의 답변도 평가해야 합니다.
 
         ## 평가 기준:
@@ -190,15 +220,21 @@ def grade_generation_grounding(state: ExtendedGraphState):
         ## 생성된 답변:
         {generation}
         
-        출력 형식: {format_instructions}""", input_variables=["documents", "generation"], partial_variables={"format_instructions": parser.get_format_instructions()})
+        출력 형식: {format_instructions}""",
+        input_variables=["documents", "generation"],
+        partial_variables={"format_instructions": parser.get_format_instructions()},
+    )
     chain = prompt | llm
     start = time.perf_counter()
     grade = chain.invoke({"documents": documents, "generation": generation.answer})
     elapsed = time.perf_counter() - start
     print(f"[LOG] 답변 검증 완료 ({elapsed:.2f}s)")
-    decision = "grounded" if grade.is_grounded == 'yes' else "not_grounded"
-    print(f"-> 평가: 답변이 문서에 기반함 ({'성공' if decision == 'grounded' else '실패'}).")
+    decision = "grounded" if grade.is_grounded == "yes" else "not_grounded"
+    print(
+        f"-> 평가: 답변이 문서에 기반함 ({'성공' if decision == 'grounded' else '실패'})."
+    )
     return {"grounding_decision": decision}
+
 
 def rewrite_query(state: ExtendedGraphState):
     print("--- 4a. 쿼리 재작성 ---")
@@ -207,7 +243,8 @@ def rewrite_query(state: ExtendedGraphState):
     llm_wos = ChatGroq(model_name="llama-3.1-8b-instant", temperature=0)
     llm = llm_wos.with_structured_output(RewrittenQuery)
     parser = JsonOutputParser(pydantic_object=RewrittenQuery)
-    prompt = PromptTemplate(template="""당신은 사용자 질문을 더 나은 검색 결과가 나오도록 재작성하는 쿼리 전문가입니다.
+    prompt = PromptTemplate(
+        template="""당신은 사용자 질문을 더 나은 검색 결과가 나오도록 재작성하는 쿼리 전문가입니다.
         기존 질문의 핵심 의도는 유지하면서, 더 명확하고 검색에 용이한 형태로 바꾸세요.
         입력된 질문이 이미 충분히 명확하더라도, 검색에 더 적합한 형태로 사소하게라도 수정해야 합니다.
 
@@ -218,7 +255,10 @@ def rewrite_query(state: ExtendedGraphState):
         ## 이제 이 질문을 재작성하세요:
         기존 질문: {question}
                             
-        출력 형식: {format_instructions}""", input_variables=["question"], partial_variables={"format_instructions": parser.get_format_instructions()})
+        출력 형식: {format_instructions}""",
+        input_variables=["question"],
+        partial_variables={"format_instructions": parser.get_format_instructions()},
+    )
     chain = prompt | llm
     start = time.perf_counter()
     rewritten = chain.invoke({"question": question})
@@ -226,6 +266,7 @@ def rewrite_query(state: ExtendedGraphState):
     print(f"[LOG] 쿼리 재작성 완료 ({elapsed:.2f}s)")
     print(f"-> 재작성된 질문: {rewritten.rewritten_question}")
     return {"question": rewritten.rewritten_question}
+
 
 def decide_after_retrieval(state: ExtendedGraphState):
     """
@@ -237,21 +278,23 @@ def decide_after_retrieval(state: ExtendedGraphState):
     if decision == "sufficient":
         print("-> 경로 결정: 정보 충분. 답변 생성으로 바로 이동합니다.")
         return "generate"
-    else: # "insufficient" 또는 "irrelevant"
+    else:  # "insufficient" 또는 "irrelevant"
         print(f"-> 경로 결정: 정보 {decision}. 웹 검색으로 이동합니다.")
         return "web_search"
+
 
 def decide_after_generation(state: ExtendedGraphState):
     """답변 평가 결과에 따라 재작성할지 종료할지 결정하는 함수."""
     if state.get("num_steps", 0) > 3:
         print("-> 최대 재시도 횟수 초과. 종료합니다.")
         return "end"
-    
+
     decision = state.get("grounding_decision")
     if decision == "grounded":
         return "end"
-    else: # "not_grounded"
+    else:  # "not_grounded"
         return "rewrite"
+
 
 # --- 그래프 생성 ---
 def build_graph(checkpointer=None):
@@ -269,20 +312,14 @@ def build_graph(checkpointer=None):
     workflow.add_conditional_edges(
         "grade_retrieval_relevance",
         decide_after_retrieval,
-        {
-            "web_search": "web_search",
-            "generate": "generate"
-        }
+        {"web_search": "web_search", "generate": "generate"},
     )
     workflow.add_edge("web_search", "generate")
     workflow.add_edge("generate", "grade_generation_grounding")
     workflow.add_conditional_edges(
         "grade_generation_grounding",
         decide_after_generation,
-        {
-            "rewrite": "rewrite_query",
-            "end": END
-        }
+        {"rewrite": "rewrite_query", "end": END},
     )
     workflow.add_edge("rewrite_query", "retrieve")
     if checkpointer:
