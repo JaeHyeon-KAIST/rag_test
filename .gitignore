@@ -19,3 +19,7 @@ __pycache__/
 .LSOverride
 
 .env
+
+chroma_db/
+
+hf_cache/
