@@ -4,14 +4,13 @@ from langchain_core.output_parsers import PydanticOutputParser, JsonOutputParser
 from langchain_core.prompts import PromptTemplate
 from langchain_groq import ChatGroq
 from langchain_chroma import Chroma
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_community.tools import DuckDuckGoSearchRun
 from langgraph.graph import StateGraph, END
 from langchain.chains.query_constructor.base import AttributeInfo
 from langchain.retrievers.self_query.base import SelfQueryRetriever
 from langchain.retrievers import EnsembleRetriever
 from langchain_community.retrievers import BM25Retriever
-from device_utils import get_torch_device
+from embedding_utils import get_embeddings
 
 # --- Pydantic 모델 정의 ---
 class Answer(BaseModel):
@@ -44,13 +43,7 @@ class ExtendedGraphState(TypedDict):
 def retrieve(state: ExtendedGraphState):
     print("--- 1. 문서 검색 (Vectorstore) ---")
     question = state["question"]
-    model_name = "nlpai-lab/KoE5"
-    device = get_torch_device()
-    embeddings = HuggingFaceEmbeddings(
-        model_name=model_name,
-        model_kwargs={"device": device},
-        encode_kwargs={"normalize_embeddings": True},
-    )
+    embeddings = get_embeddings()
     vectorstore = Chroma(persist_directory="./chroma_db", embedding_function=embeddings)
 
     # metadata_field_info = [
