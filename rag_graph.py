@@ -1,3 +1,4 @@
+import time
 from pydantic import BaseModel, Field
 from typing import List, TypedDict, Literal
 from langchain_core.output_parsers import PydanticOutputParser, JsonOutputParser
@@ -46,6 +47,21 @@ def retrieve(state: ExtendedGraphState):
     embeddings = get_embeddings()
     vectorstore = Chroma(persist_directory="./chroma_db", embedding_function=embeddings)
 
+    print("[LOG] 쿼리 벡터화 시작")
+    start_vec = time.perf_counter()
+    query_vector = embeddings.embed_query(question)
+    vec_elapsed = time.perf_counter() - start_vec
+    print(f"[LOG] 쿼리 벡터화 완료 ({vec_elapsed:.2f}s)")
+
+    print("[LOG] 문서 검색 시작")
+    start_search = time.perf_counter()
+    try:
+        documents = vectorstore.similarity_search_by_vector(query_vector, k=3)
+    except AttributeError:
+        documents = vectorstore.similarity_search(question, k=3)
+    search_elapsed = time.perf_counter() - start_search
+    print(f"[LOG] 문서 검색 완료 ({search_elapsed:.2f}s)")
+
     # metadata_field_info = [
     #     AttributeInfo(
     #         name="professor_name",
@@ -87,6 +103,7 @@ def retrieve(state: ExtendedGraphState):
 def grade_retrieval_relevance(state: ExtendedGraphState):
     print("--- 2. 문서 관련성/충분성 평가 ---")
     question, documents = state["question"], state["documents"]
+    print("[LOG] 관련성 평가 시작")
     if not documents:
         print("-> 평가: 문서 없음. 웹 검색이 필요합니다.")
         return {"documents": [], "relevance_decision": "irrelevant"}
@@ -108,6 +125,7 @@ def grade_retrieval_relevance(state: ExtendedGraphState):
     chain = prompt | llm
     grade = chain.invoke({"question": question, "documents": documents})
     decision = grade.decision
+    print("[LOG] 관련성 평가 완료")
     print(f"-> 평가: {decision}")
     if decision == 'irrelevant':
         return {"documents": [], "relevance_decision": decision}
@@ -117,9 +135,12 @@ def grade_retrieval_relevance(state: ExtendedGraphState):
 def web_search(state: ExtendedGraphState):
     print("--- 2a. 웹 검색으로 정보 보강/생성 ---")
     question, documents = state["question"], state["documents"]
+    print("[LOG] 웹 검색 시작")
     search_tool = DuckDuckGoSearchRun()
+    start = time.perf_counter()
     web_results = search_tool.invoke(question)
-    print("-> 웹 검색 완료.")
+    elapsed = time.perf_counter() - start
+    print(f"[LOG] 웹 검색 완료 ({elapsed:.2f}s)")
     from langchain_core.documents import Document
     web_doc = Document(page_content=web_results, metadata={"source": "web_search"})
     documents.append(web_doc)
@@ -128,6 +149,7 @@ def web_search(state: ExtendedGraphState):
 def generate(state: ExtendedGraphState):
     print("--- 3. LLM 답변 생성 ---")
     question, documents = state["question"], state["documents"]
+    print("[LOG] 답변 생성 시작")
     parser = PydanticOutputParser(pydantic_object=Answer)
     llm_wos = ChatGroq(model_name="openai/gpt-oss-120b", temperature=0)
     llm = llm_wos.with_structured_output(Answer)
@@ -139,12 +161,16 @@ def generate(state: ExtendedGraphState):
     출력 형식: {format_instructions}"""
     prompt = PromptTemplate(template=template, input_variables=["context", "question"], partial_variables={"format_instructions": parser.get_format_instructions()})
     chain = prompt | llm
+    start = time.perf_counter()
     generation = chain.invoke({"context": documents, "question": question})
+    elapsed = time.perf_counter() - start
+    print(f"[LOG] 답변 생성 완료 ({elapsed:.2f}s)")
     return {"generation": generation}
 
 def grade_generation_grounding(state: ExtendedGraphState):
     print("--- 4. 답변 기반(Grounding) 평가 ---")
     question, documents, generation = state["question"], state["documents"], state["generation"]
+    print("[LOG] 답변 검증 시작")
     llm_wos = ChatGroq(model_name="llama-3.1-8b-instant", temperature=0)
     llm = llm_wos.with_structured_output(GroundingGrade)
     parser = JsonOutputParser(pydantic_object=GroundingGrade)
@@ -164,7 +190,10 @@ def grade_generation_grounding(state: ExtendedGraphState):
         
         출력 형식: {format_instructions}""", input_variables=["documents", "generation"], partial_variables={"format_instructions": parser.get_format_instructions()})
     chain = prompt | llm
+    start = time.perf_counter()
     grade = chain.invoke({"documents": documents, "generation": generation.answer})
+    elapsed = time.perf_counter() - start
+    print(f"[LOG] 답변 검증 완료 ({elapsed:.2f}s)")
     decision = "grounded" if grade.is_grounded == 'yes' else "not_grounded"
     print(f"-> 평가: 답변이 문서에 기반함 ({'성공' if decision == 'grounded' else '실패'}).")
     return {"grounding_decision": decision}
@@ -172,6 +201,7 @@ def grade_generation_grounding(state: ExtendedGraphState):
 def rewrite_query(state: ExtendedGraphState):
     print("--- 4a. 쿼리 재작성 ---")
     question = state["question"]
+    print("[LOG] 쿼리 재작성 시작")
     llm_wos = ChatGroq(model_name="llama-3.1-8b-instant", temperature=0)
     llm = llm_wos.with_structured_output(RewrittenQuery)
     parser = JsonOutputParser(pydantic_object=RewrittenQuery)
@@ -188,7 +218,10 @@ def rewrite_query(state: ExtendedGraphState):
                             
         출력 형식: {format_instructions}""", input_variables=["question"], partial_variables={"format_instructions": parser.get_format_instructions()})
     chain = prompt | llm
+    start = time.perf_counter()
     rewritten = chain.invoke({"question": question})
+    elapsed = time.perf_counter() - start
+    print(f"[LOG] 쿼리 재작성 완료 ({elapsed:.2f}s)")
     print(f"-> 재작성된 질문: {rewritten.rewritten_question}")
     return {"question": rewritten.rewritten_question}
 
