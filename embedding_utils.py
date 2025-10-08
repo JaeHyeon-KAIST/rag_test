@@ -66,7 +66,8 @@ def get_primary_retriever() -> Tuple[object, bool]:
     if bm25_retriever is not None:
         retriever = EnsembleRetriever(
             retrievers=[bm25_retriever, vector_retriever],
-            weights=[0.5, 0.5],
+            weights=[0, 1],
+            # weights=[0.5, 0.5],
         )
     else:
         retriever = vector_retriever

@@ -1,28 +1,53 @@
 from langchain_core.documents import Document
 
-def process_and_split_data(professors_data: list) -> list:
-    """
-    스크래핑한 데이터를 Document 객체로 변환합니다. 텍스트 분할을 하지 않고 '교수 1명 = 문서 1개'
-    """
-    
+
+def _format_value(key: str, value) -> list[str]:
+    """중첩 구조를 사람이 읽을 수 있는 문자열 리스트로 변환."""
+
+    if value is None or value == "":
+        return []
+
+    if isinstance(value, dict):
+        lines = [f"{key}: "]
+        for sub_key, sub_value in value.items():
+            if sub_value in (None, ""):
+                continue
+            lines.append(f"  - {sub_key}: {sub_value}")
+        return lines
+
+    if isinstance(value, list):
+        joined = ", ".join(str(item) for item in value if item not in (None, ""))
+        return [f"{key}: {joined}"] if joined else []
+
+    return [f"{key}: {value}"]
+
+
+def process_and_split_data(entries: list) -> list:
+    """JSON에서 로드한 항목을 Document 리스트로 변환. 항목 1개 = 문서 1개."""
+
     documents = []
-    for prof_data in professors_data:
-        # 딕셔너리를 하나의 문자열로 변환
-        page_content = ""
-        for key, value in prof_data.items():
-            page_content += f"{key}: {value}\n"
-        
-        # Document 객체 생성 (metadata에 교수 이름을 저장하여 출처 명시)
+
+    for entry in entries:
+        content_lines = []
+        for key, value in entry.items():
+            content_lines.extend(_format_value(key, value))
+
+        metadata_keys = [
+            "type",
+            "prof_name",
+            "lecture_name",
+            "lecture_time",
+            "building",
+            "room",
+        ]
+        metadata = {k: entry[k] for k in metadata_keys if entry.get(k)}
+
         doc = Document(
-            page_content=page_content.strip(),
-            metadata={"professor_name": prof_data.get("교수", "N/A")}
+            page_content="\n".join(content_lines).strip(),
+            metadata=metadata,
         )
         documents.append(doc)
-    
-    # text_splitter = RecursiveCharacterTextSplitter(...)
-    # split_docs = text_splitter.split_documents(documents)
-    
-    print(f"\n✅ 총 {len(documents)}개의 문서를 생성했습니다. (문서 분할 없음)")
-    
-    # 분할하지 않은 원본 문서를 그대로 반환
+
+    print(f"\n✅ 총 {len(documents)}개의 문서를 생성했습니다. (JSON 항목 기준)")
+
     return documents
